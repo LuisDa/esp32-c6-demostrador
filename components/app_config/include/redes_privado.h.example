@@ -1,0 +1,11 @@
+#pragma once
+
+// Red 1: router de la otra vivienda
+#define FIBRA_SSID       "nombre_red_1"
+#define FIBRA_PASS       "clave_red_1"
+#define FIBRA_BROKER_IP  "192.168.1.10"
+
+// Red 2: zona Wi-Fi del móvil
+#define MOVIL_SSID       "nombre_red_2"
+#define MOVIL_PASS       "clave_red_2"
+#define MOVIL_BROKER_IP  "192.168.43.10"
