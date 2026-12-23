@@ -16,6 +16,7 @@
 #include "mqtt.h"
 #include "wifi.h"
 #include "gpio_app.h"
+#include "interr_externa.h"
 
 static const char* TAG = "MAIN";
 
@@ -125,6 +126,8 @@ void app_main(void)
     );
 
     ESP_ERROR_CHECK(gpio_app_init());
+
+    ESP_ERROR_CHECK(interr_externa_init());
 
     bluetooth_init(message_queue);
     wifi_init();  
