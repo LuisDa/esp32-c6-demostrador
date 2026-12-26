@@ -16,7 +16,15 @@ static QueueHandle_t cola_eventos = NULL;
 
 static volatile uint32_t isr_total = 0;   // interrupciones brutas, para diagnóstico
 
-#define ANTIREBOTE_MS  50
+//#define ANTIREBOTE_MS  50
+
+#define ANTIREBOTE_MS   30    // un nivel debe permanecer estable este tiempo para validarse
+#define MUESTREO_MS     10    // periodo de muestreo del pin (1 tick con CONFIG_FREERTOS_HZ=100)
+#define REPOSO_MS       100   // con el botón suelto y sin cambios este tiempo, la tarea vuelve a dormir
+
+#define MUESTRAS_ESTABLE  (ANTIREBOTE_MS / MUESTREO_MS)
+#define MUESTRAS_REPOSO   (REPOSO_MS / MUESTREO_MS)
+
 
 // Rutina de atención a la interrupción: solo avisa, no imprime nada
 static void IRAM_ATTR isr_handler(void *arg)
@@ -37,37 +45,60 @@ static void tarea_interr(void *arg)
 
     while (1)
     {
+        // Dormir hasta que la ISR avise de actividad en el pin
         xQueueReceive(cola_eventos, &aviso, portMAX_DELAY);
+        xQueueReset(cola_eventos);
 
-        vTaskDelay(pdMS_TO_TICKS(ANTIREBOTE_MS));
-        if (gpio_get_level(pin_isr_boton) != 0) {
-            continue;                       // rebote: ya no está pulsado
-        }
-
-        unsigned long total = isr_total;
-        contador++;
-        ESP_LOGI(TAG, "PULSADO n.%lu (interrupciones desde la anterior: %lu)",
-                 contador, total - previo);
-        previo = total;
-
-        // Esperar a que se suelte (máx. 3 s) y quede estable ANTIREBOTE_MS en alto
-        int estable_ms = 0, espera_ms = 0;
-        while (estable_ms < ANTIREBOTE_MS && espera_ms < 3000) {
-            vTaskDelay(pdMS_TO_TICKS(10));
-            espera_ms += 10;
-            estable_ms = gpio_get_level(pin_isr_boton) ? estable_ms + 10 : 0;
-        }
+        int validado  = 1;    // nivel ya filtrado: 1 = suelto, 0 = pulsado
+        int distintas = 0;    // muestras seguidas distintas del nivel validado
+        int reposo    = 0;    // muestras seguidas con el botón suelto y sin cambios
 #if HABILITAR_DIAGNOSIS_PULSADOR_SOLTADO
-        if (estable_ms < ANTIREBOTE_MS) {
-            ESP_LOGW(TAG, "El pin sigue en bajo tras 3 s (pulsador mantenido o pin a 0 V)");
-        } else {
-            ESP_LOGI(TAG, "SOLTADO tras %d ms", espera_ms);
-        }
+        int pulsado_ms = 0;
 #endif
 
-        xQueueReset(cola_eventos);
+        while (reposo < MUESTRAS_REPOSO)
+        {
+            vTaskDelay(pdMS_TO_TICKS(MUESTREO_MS));
+            int lectura = gpio_get_level(pin_isr_boton);
+
+            if (lectura == validado) {
+                distintas = 0;
+            } else if (++distintas >= MUESTRAS_ESTABLE) {
+                validado  = lectura;                    // cambio confirmado
+                distintas = 0;
+
+                if (validado == 0) {
+                    unsigned long total = isr_total;
+                    contador++;
+                    ESP_LOGI(TAG, "PULSADO n.%lu (interrupciones desde la anterior: %lu)",
+                             contador, total - previo);
+                    previo = total;
+#if HABILITAR_DIAGNOSIS_PULSADOR_SOLTADO
+                    pulsado_ms = 0;
+#endif
+                }
+#if HABILITAR_DIAGNOSIS_PULSADOR_SOLTADO
+                else {
+                    ESP_LOGI(TAG, "SOLTADO tras %d ms", pulsado_ms);
+                }
+#endif
+            }
+
+            if (validado == 0) {
+                reposo = 0;
+#if HABILITAR_DIAGNOSIS_PULSADOR_SOLTADO
+                pulsado_ms += MUESTREO_MS;
+                if (pulsado_ms == 3000) {      // se avisa una sola vez
+                    ESP_LOGW(TAG, "Pulsador mantenido mas de 3 s (o pin a 0 V)");
+                }
+#endif
+            } else {
+                reposo = (distintas == 0) ? reposo + 1 : 0;
+            }
+        }
     }
 }
+
 
 esp_err_t interr_externa_init(void)
 {
