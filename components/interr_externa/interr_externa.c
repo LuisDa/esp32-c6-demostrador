@@ -7,48 +7,72 @@
 #include "esp_attr.h"
 #include "esp_log.h"
 
+#define HABILITAR_DIAGNOSIS_PULSADOR_SOLTADO false
+
 static const char *TAG = "INTERR_EXT";
 
 static const gpio_num_t pin_isr_boton = INTERR_EXTERNA_GPIO;
 static QueueHandle_t cola_eventos = NULL;
+
+static volatile uint32_t isr_total = 0;   // interrupciones brutas, para diagnóstico
 
 #define ANTIREBOTE_MS  50
 
 // Rutina de atención a la interrupción: solo avisa, no imprime nada
 static void IRAM_ATTR isr_handler(void *arg)
 {
-    static TickType_t ultimo = 0;
-    TickType_t ahora = xTaskGetTickCountFromISR();
-
-    if ((ahora - ultimo) < pdMS_TO_TICKS(ANTIREBOTE_MS)) {
-        return;                       // rebote: lo ignoramos
-    }
-    ultimo = ahora;
-
     uint32_t pin = (uint32_t)arg;
     BaseType_t despertar = pdFALSE;
-    xQueueSendFromISR(cola_eventos, &pin, &despertar);
+
+    isr_total++;
+    xQueueOverwriteFromISR(cola_eventos, &pin, &despertar);  // cola de 1 elemento
     portYIELD_FROM_ISR(despertar);
 }
 
 // Tarea que recoge los eventos y los muestra
 static void tarea_interr(void *arg)
 {
-    uint32_t pin;
-    unsigned long contador = 0;
+    uint32_t aviso;
+    unsigned long contador = 0, previo = 0;
 
-    while (1) {
-        if (xQueueReceive(cola_eventos, &pin, portMAX_DELAY)) {
-            contador++;
-            ESP_LOGI(TAG, "Interrupcion en GPIO%lu (n.%lu)",
-                     (unsigned long)pin, contador);
+    while (1)
+    {
+        xQueueReceive(cola_eventos, &aviso, portMAX_DELAY);
+
+        vTaskDelay(pdMS_TO_TICKS(ANTIREBOTE_MS));
+        if (gpio_get_level(pin_isr_boton) != 0) {
+            continue;                       // rebote: ya no está pulsado
         }
+
+        unsigned long total = isr_total;
+        contador++;
+        ESP_LOGI(TAG, "PULSADO n.%lu (interrupciones desde la anterior: %lu)",
+                 contador, total - previo);
+        previo = total;
+
+        // Esperar a que se suelte (máx. 3 s) y quede estable ANTIREBOTE_MS en alto
+        int estable_ms = 0, espera_ms = 0;
+        while (estable_ms < ANTIREBOTE_MS && espera_ms < 3000) {
+            vTaskDelay(pdMS_TO_TICKS(10));
+            espera_ms += 10;
+            estable_ms = gpio_get_level(pin_isr_boton) ? estable_ms + 10 : 0;
+        }
+#if HABILITAR_DIAGNOSIS_PULSADOR_SOLTADO
+        if (estable_ms < ANTIREBOTE_MS) {
+            ESP_LOGW(TAG, "El pin sigue en bajo tras 3 s (pulsador mantenido o pin a 0 V)");
+        } else {
+            ESP_LOGI(TAG, "SOLTADO tras %d ms", espera_ms);
+        }
+#endif
+
+        xQueueReset(cola_eventos);
     }
 }
 
 esp_err_t interr_externa_init(void)
 {
-    cola_eventos = xQueueCreate(10, sizeof(uint32_t));
+    cola_eventos = xQueueCreate(1, sizeof(uint32_t));
+
     if (cola_eventos == NULL) {
         ESP_LOGE(TAG, "No se pudo crear la cola");
         return ESP_ERR_NO_MEM;
