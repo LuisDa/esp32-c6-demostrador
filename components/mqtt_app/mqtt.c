@@ -9,9 +9,14 @@
 
 #include "app_config.h"
 
+//Indica si publicar el topic encolando (=true) o directamente (=false)
+#define PUBLICAR_MQTT_ENCOLADO false
+
 static const char *TAG = "MQTT";
 
 static esp_mqtt_client_handle_t mqtt_client;
+static volatile bool mqtt_conectado = false;
+
 
 static void mqtt_event_handler(
     void *handler_args,
@@ -24,6 +29,7 @@ static void mqtt_event_handler(
     switch (event_id)
     {
         case MQTT_EVENT_CONNECTED:
+            mqtt_conectado = true;
             ESP_LOGI(TAG, "MQTT conectado");
 
             //SUSCRIPCIÓN A LOS TOPICS MQTT
@@ -110,6 +116,7 @@ static void mqtt_event_handler(
             break;
 
         case MQTT_EVENT_DISCONNECTED:
+            mqtt_conectado = false;
             ESP_LOGI(TAG, "MQTT desconectado");
             break;
 
@@ -132,6 +139,23 @@ void mqtt_publicar_prueba(void)
         0,
         0
     );
+}
+
+esp_err_t mqtt_publicar(const char *topic, const char *mensaje, int qos, int retain)
+{
+    if (mqtt_client == NULL || !mqtt_conectado) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    // enqueue no bloquea: el mensaje sale desde la tarea del cliente MQTT
+    int id = 0;
+
+#if PUBLICAR_MQTT_ENCOLADO    
+    id = esp_mqtt_client_enqueue(mqtt_client, topic, mensaje, 0, qos, retain, true);
+#else
+    id = esp_mqtt_client_publish(mqtt_client, topic, mensaje, 0, qos, retain);
+#endif
+    return (id < 0) ? ESP_FAIL : ESP_OK;
 }
 
 void mqtt_init(void)

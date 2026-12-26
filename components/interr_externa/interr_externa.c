@@ -7,7 +7,12 @@
 #include "esp_attr.h"
 #include "esp_log.h"
 
+#include <stdio.h>
+#include "mqtt.h"
+
 #define HABILITAR_DIAGNOSIS_PULSADOR_SOLTADO false
+
+#define MQTT_TOPIC_PULSACIONES  "proyecto/boton/pulsaciones"
 
 static const char *TAG = "INTERR_EXT";
 
@@ -73,6 +78,15 @@ static void tarea_interr(void *arg)
                     ESP_LOGI(TAG, "PULSADO n.%lu (interrupciones desde la anterior: %lu)",
                              contador, total - previo);
                     previo = total;
+
+                    char payload[16];
+
+                    snprintf(payload, sizeof(payload), "%lu", contador);
+                    
+                    if (mqtt_publicar(MQTT_TOPIC_PULSACIONES, payload, 0, 0) != ESP_OK) {
+                        ESP_LOGW(TAG, "No se pudo publicar el contador (MQTT no conectado)");
+                    }
+
 #if HABILITAR_DIAGNOSIS_PULSADOR_SOLTADO
                     pulsado_ms = 0;
 #endif
