@@ -18,6 +18,7 @@
 #include "gpio_app.h"
 #include "interr_externa.h"
 #include "lectura_adc.h"
+#include "interr_timer.h"
 
 static const char* TAG = "MAIN";
 
@@ -130,6 +131,7 @@ void app_main(void)
 
     ESP_ERROR_CHECK(interr_externa_init());
     ESP_ERROR_CHECK(lectura_adc_init());
+    ESP_ERROR_CHECK(set_timer());
 
     bluetooth_init(message_queue);
     wifi_init();  
