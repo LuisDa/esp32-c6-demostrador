@@ -7,7 +7,7 @@
 
 static const char *TAG_TIMER = "TIMER";
 
-#define TIMER_PERIODO_MS   500
+#define TIMER_PERIODO_MS   1000
 #define TIMER_ID           1
 
 #define MQTT_TOPIC_CONTADOR_TIMER  "proyecto/timer/contador"
