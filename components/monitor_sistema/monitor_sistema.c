@@ -18,10 +18,10 @@
 
 static const char *TAG = "MONITOR";
 
-#define PERIODO_MS       10000
+#define PERIODO_MS       60000
 #define MAX_TAREAS       40
 #define TOPIC_ESTADO     "proyecto/sistema/estado"
-#define MOSTRAR_TAREAS   1        // 1 = tabla de tareas por el monitor serie
+#define MOSTRAR_TAREAS   0        // 1 = tabla de tareas por el monitor serie
 
 typedef configRUN_TIME_COUNTER_TYPE contador_t;
 
